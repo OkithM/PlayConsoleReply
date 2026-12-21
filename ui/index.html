@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Review inbox · Replydesk</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/inbox.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <div class="brand">
+        <svg width="35" height="35" viewBox="0 0 36 36" aria-hidden="true">
+          <rect width="36" height="36" rx="11" fill="#6746e8"/>
+          <path fill="white" d="M8 12a4.5 4.5 0 0 1 4.5-4.5h11A4.5 4.5 0 0 1 28 12v8a4.5 4.5 0 0 1-4.5 4.5H17L10 30v-6.2A4.5 4.5 0 0 1 8 20z"/>
+          <path fill="#6746e8" d="m18 10 1.9 4 4.4.6-3.2 3.1.8 4.3-3.9-2-3.9 2 .8-4.3-3.2-3.1 4.4-.6z"/>
+        </svg>Replydesk
+      </div>
+      <div class="package">
+        <svg viewBox="0 0 23 25" width="18" height="20" aria-label="Google Play">
+          <path fill="#3b86f7" d="M1 1L13 12.5 1 24Q0 23.5 0 22V3Q0 1.5 1 1"/>
+          <path fill="#2ab565" d="M1 1Q2 0 4 1L17 8.5 13 12.5"/>
+          <path fill="#ea4343" d="M1 24Q2 25 4 24L17 16.5 13 12.5"/>
+          <path fill="#fbbc05" d="M17 8.5L22 11.5Q23 12.5 22 13.5L17 16.5 13 12.5"/>
+        </svg><span id="package"></span>
+      </div>
+      <button id="setup" class="quiet"><i data-icon="gear"></i>Settings</button>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="heading">
+      <h1>Review inbox</h1>
+      <span id="lastSync"></span>
+      <button id="sync" class="outline"><i data-icon="sync"></i>Sync reviews</button>
+    </div>
+    <section class="workspace">
+      <aside>
+        <nav aria-label="Filter reviews">
+          <button data-tab="open">Needs reply <span id="count"></span></button>
+          <button data-tab="answered">Replied</button>
+          <button data-tab="all">All</button>
+        </nav>
+        <div class="filters">
+          <label class="search"><i data-icon="search"></i><input type="search" id="search" placeholder="Search reviews" aria-label="Search reviews"></label>
+          <button id="filter" class="outline" title="Filter and sort reviews" aria-label="Filter and sort reviews" popovertarget="options"><i data-icon="sliders"></i></button>
+          <div id="options" popover>
+            <label>Rating<select id="rating"><option value="">All ratings</option>
+              <option value="5">5 stars</option><option value="4">4 stars</option><option value="3">3 stars</option>
+              <option value="2">2 stars</option><option value="1">1 star</option></select></label>
+            <label>Sort by<select id="sort"><option value="new">Newest first</option><option value="old">Oldest first</option></select></label>
+          </div>
+        </div>
+        <div id="list"></div>
+      </aside>
+      <article>
+        <div id="empty" hidden><i data-icon="bubble"></i><h2 id="emptyTitle"></h2><p id="emptyText"></p></div>
+        <div id="reader" hidden>
+          <div class="toolbar">
+            <button id="back" class="quiet"><i data-icon="left"></i>Inbox</button>
+            <span id="status"></span>
+            <span id="position"></span>
+            <button class="outline arrow" aria-label="Previous review" id="prev"><i data-icon="left"></i></button>
+            <button class="outline arrow" aria-label="Next review" id="next"><i data-icon="right"></i></button>
+          </div>
+          <div class="author">
+            <div id="avatar"></div>
+            <div>
+              <h2 id="name"></h2>
+              <div class="byline"><div id="stars"></div><time id="date"></time></div>
+            </div>
+          </div>
+          <p id="review" dir="auto"></p>
+          <div id="meta"></div>
+          <section class="reply">
+            <div class="replyHead"><h2 id="responseLabel">Your reply</h2>
+              <button id="generate" class="quiet"><i data-icon="spark"></i><span></span></button>
+            </div>
+            <div id="composer">
+              <textarea aria-labelledby="responseLabel" dir="auto" id="draft" placeholder="Write a reply or generate a draft…"></textarea>
+              <div class="editorFoot">
+                <span id="source"></span><span id="length"></span>
+              </div>
+            </div>
+            <div class="actions" id="actions">
+              <span id="saved" role="status"></span>
+              <button id="send" class="primary"><i data-icon="send"></i>Send reply</button>
+            </div>
+            <p id="sent" dir="auto" hidden></p>
+          </section>
+        </div>
+      </article>
+    </section>
+  </main>
+  <dialog id="confirm">
+    <h2 id="question">Publish this reply?</h2>
+    <p id="target"></p><blockquote id="preview" dir="auto"></blockquote>
+    <div class="dialogActions"><button class="outline" id="cancel">Keep editing</button>
+      <button class="primary" id="publish"><i data-icon="send"></i><span>Publish reply</span></button>
+    </div>
+  </dialog>
+  <dialog id="settings">
+    <h2>Inbox settings</h2>
+    <p id="connection"></p>
+    <dl><dt>App</dt><dd id="appName"></dd><dt>Reply model</dt><dd id="model"></dd><dt>Sending</dt><dd>Manual approval</dd></dl>
+    <p>Set your package name, service account path and model in <code>config.toml</code>. Restart the server to apply changes.</p>
+    <p>For older reviews, add monthly CSVs to <code>reports</code> or set <code>reports_uri</code>, then sync.</p>
+    <div class="dialogActions"><button class="primary" id="close">Done</button></div>
+  </dialog>
+  <div role="alert" id="notice" hidden><span></span><button aria-label="Dismiss" id="dismiss">×</button></div>
+</body>
+</html>

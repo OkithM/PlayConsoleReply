@@ -1,0 +1,129 @@
+import io
+import json
+import unittest
+from unittest.mock import Mock, patch
+
+import app
+import web
+from play import GoogleAPIError, Review, parse_review
+
+
+class InboxTests(unittest.TestCase):
+    def setUp(self):
+        self.db = app.database(":memory:")
+        self.addCleanup(self.db.close)
+        self.cfg = dict(package="org.test.app", model="local", style="", llm_url="", batch_size=10)
+        self.review = Review("id", 4, "Good app!", 123, author="Alex")
+        app.save(self.db, self.review)
+        self.inbox = web.Inbox(self.cfg, self.db)
+        self.play = Mock()
+        self.play.get.return_value = self.review
+        self.play.reply.side_effect = lambda rid, text: text
+        self.inbox.client = Mock(return_value=self.play)
+        self.row = self.inbox.action("/api/reviews", {})["reviews"][0]
+
+    def save(self, text):
+        return self.inbox.action("/api/save", dict(self.row, draft=text))
+
+    def test_edit_generate_and_publish(self):
+        with patch("app.generate", return_value="Thanks!"):
+            self.row = self.inbox.action("/api/generate", self.row)
+        self.assertEqual(self.row["draft"], "Thanks!")
+        saved = self.save("Thanks for trying our app! 😊")
+        self.assertEqual(web.Inbox(self.cfg, self.db).listing()["reviews"][0], saved)
+        self.play.reply.assert_not_called()
+        sent = self.inbox.action("/api/send", saved)
+        self.play.reply.assert_called_once_with("id", saved["draft"])
+        self.assertEqual(sent["state"], "answered")
+        self.assertEqual(sent["reply"], saved["draft"])
+        with self.assertRaises(web.Conflict):
+            self.inbox.action("/api/send", saved)
+        self.play.reply.assert_called_once()
+
+    def test_protect_against_automatic_posting(self):
+        self.save("Hold for approval")
+        app.process(self.db, self.play, self.cfg, True)
+        self.play.reply.assert_not_called()
+
+    def test_history_403_still_loads_recent_reviews_for_approval(self):
+        self.cfg["reports_uri"] = "gs://bucket/reviews/"
+        self.play.reports.side_effect = GoogleAPIError("Cloud Storage GET failed (HTTP 403).")
+        self.play.recent.return_value = [Review("new", 5, "Great!", 9000)]
+        with patch("sys.stderr"), patch("builtins.print"):
+            result = self.inbox.action("/api/sync", {})
+        self.assertIn("Synced 1 recent review", result["warning"])
+        self.assertIn("HTTP 403", result["warning"])
+        self.assertEqual(result["reviews"][0]["id"], "new")
+        self.assertEqual(result["reviews"][0]["state"], "manual")
+        self.play.reply.assert_not_called()
+
+    def test_stale_tab_and_unsaved_text(self):
+        saved = self.save("My edit")
+        with self.assertRaises(web.Conflict):
+            self.save("Stale edit")
+        with self.assertRaises(web.Conflict):
+            self.inbox.action("/api/send", dict(saved, draft="A different response"))
+        self.play.reply.assert_not_called()
+
+    def test_live_review_changed(self):
+        self.play.get.return_value = Review("id", 1, "Now it crashes", 456)
+        with self.assertRaises(web.Conflict):
+            self.inbox.action("/api/send", self.save("Thank you"))
+        self.play.reply.assert_not_called()
+        current = self.inbox.listing()["reviews"][0]
+        self.assertEqual(current["draft"], "")
+        self.assertEqual(current["text"], "Now it crashes")
+
+    def test_invalid_reply(self):
+        with self.assertRaises(ValueError):
+            self.save("x" * 351)
+        with self.assertRaises(web.Conflict):
+            self.inbox.action("/api/send", self.save("   "))
+        self.play.reply.assert_not_called()
+
+    def test_held_review_manual_edit(self):
+        self.db.execute("UPDATE reviews SET state='held'")
+        self.row = self.inbox.listing()["reviews"][0]
+        self.assertEqual(self.save("Manual reply")["state"], "manual")
+
+    def test_metadata(self):
+        review = parse_review({"authorName":"Alex", "reviewId":"id", "comments":[{"userComment":{
+            "starRating":4, "lastModified":{"seconds":"0", "nanos":123000000}, "text":"Good app!",
+            "reviewerLanguage":"en", "deviceMetadata":{"productName":"Pixel"}, "appVersionName":"4.0"}}]})
+        self.save("My draft")
+        app.save(self.db, review)
+        row = self.inbox.listing()["reviews"][0]
+        self.assertEqual((row["author"],row["language"],row["device"],row["version"],row["draft"]),
+                         ("Alex","en","Pixel","4.0","My draft"))
+
+    def test_demo_is_local(self):
+        db = app.database(":memory:")
+        self.addCleanup(db.close)
+        demo = web.Inbox(self.cfg, db, demo=True)
+        with patch("web.Play") as client:
+            row = demo.action("/api/sync",{})["reviews"][0]
+            sent = demo.action("/api/send",row)
+            self.assertEqual(sent["reply"],row["draft"])
+            client.assert_not_called()
+
+    def test_http_origin_and_static_files(self):
+        def request(method,path,origin):
+            body = b'{}'
+            headers = (f"{method} {path} HTTP/1.0\r\nHost: 127.0.0.1:8765\r\nOrigin: {origin}\r\n"
+                       "Content-Type: application/json\r\nContent-Length: 2\r\n\r\n")
+            sock = Mock()
+            sock.makefile.return_value = io.BytesIO(headers.encode()+body)
+            with patch.object(web.Handler,"log_message"):
+                web.Handler(sock,("127.0.0.1",123),Mock(server_port=8765,inbox=self.inbox))
+            return b"".join(c.args[0] for c in sock.sendall.call_args_list)
+        origin = "http://127.0.0.1:8765"
+        for path in web.FILES:
+            self.assertIn(b"200 OK",request("GET",path,origin))
+        self.assertIn(b"404 Not Found",request("GET","/config.toml",origin))
+        self.assertIn(b"403 Forbidden",request("POST","/api/reviews","https://example.org"))
+        raw = request("POST","/api/reviews",origin).split(b"\r\n\r\n")[1]
+        self.assertEqual(json.loads(raw)["reviews"][0],self.row)
+
+
+if __name__ == "__main__":
+    unittest.main()

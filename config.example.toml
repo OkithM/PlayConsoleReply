@@ -1,0 +1,16 @@
+# Copy to config.toml. Use single quotes for Windows paths.
+package = "com.example.app"
+credentials = '~/play-service-account.json'
+
+# Optional. Paste the Play reviews report URI here to import monthly history.
+# You can also put downloaded reviews CSV files in the reports folder.
+reports_uri = ""
+
+# Ollama runs on your computer. For a hosted endpoint set LLM_API_KEY
+# in the environment and use the provider's full HTTPS chat completions URL.
+llm_url = "http://127.0.0.1:11434/v1/chat/completions"
+model = "llama3.2:3b"
+style = "Be warm, specific and concise. Reply in the reviewer's language."
+
+# Maximum number of unanswered reviews to process per run or watch cycle.
+batch_size = 10
