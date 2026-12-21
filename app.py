@@ -56,22 +56,36 @@ def read_config(offline=False, require_key=True):
 def generate(cfg, row):
     import requests
 
+    url = urlsplit(cfg["llm_url"])
+    if url.path.rstrip("/").endswith("/v1"):
+        url = url._replace(path=url.path.rstrip("/") + "/chat/completions")
     headers = {}
-    if urlsplit(cfg["llm_url"]).hostname not in {"localhost", "127.0.0.1", "::1"}:
+    if url.hostname in {"localhost", "127.0.0.1", "::1"}:
+        response_format = {
+            "type": "json_schema",
+            "json_schema": {
+                "name": "review_reply",
+                "strict": True,
+                "schema": {"type": "object", "properties": {"reply": {"type": "string"}},
+                           "required": ["reply"], "additionalProperties": False},
+            },
+        }
+    else:
+        response_format = {"type": "json_object"}
         key = os.getenv("LLM_API_KEY")
         if key:
             headers["Authorization"] = f"Bearer {key}"
     payload = {
         "model": cfg["model"],
         "temperature": 0.2,
-        "response_format": {"type": "json_object"},
+        "response_format": response_format,
         "messages": [
             {"role": "system", "content": PROMPT + "\n" + cfg["style"]},
             {"role": "user", "content": json.dumps(
                 {"stars": row["stars"], "review": row["text"]}, ensure_ascii=False)},
         ],
     }
-    response = requests.post(cfg["llm_url"], headers=headers, json=payload,
+    response = requests.post(url.geturl(), headers=headers, json=payload,
                              timeout=(10, 180), allow_redirects=False)
     if response.status_code != 200:
         raise RuntimeError(f"LLM returned HTTP {response.status_code}. Check the model, URL and key.")

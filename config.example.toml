@@ -6,10 +6,10 @@ credentials = '~/play-service-account.json'
 # You can also put downloaded reviews CSV files in the reports folder.
 reports_uri = ""
 
-# Ollama runs on your computer. For a hosted endpoint set LLM_API_KEY
-# in the environment and use the provider's full HTTPS chat completions URL.
-llm_url = "http://127.0.0.1:11434/v1/chat/completions"
-model = "llama3.2:3b"
+# Start LM Studio on port 1235 and use a chat model ID from /v1/models.
+# For a hosted endpoint set LLM_API_KEY and use the full HTTPS chat completions URL.
+llm_url = "http://localhost:1235/v1"
+model = "your-lm-studio-model-id"
 style = "Be warm, specific and concise. Reply in the reviewer's language."
 
 # Maximum number of unanswered reviews to process per run or watch cycle.

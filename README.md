@@ -1,6 +1,6 @@
 # Play Console Reply
 
-A local Python 3.11+ review inbox for Android apps. It stores reviews in SQLite and uses [Ollama](https://ollama.com/download/windows) by default.
+A local Python 3.11+ review inbox for Android apps. It stores reviews in SQLite and uses [LM Studio](https://lmstudio.ai/) for local reply suggestions.
 
 ## Review and edit before sending
 
@@ -23,10 +23,10 @@ The inbox follows your system theme until you use the sun or moon button. Your b
 2. For local use, save the service account JSON outside this folder as `%USERPROFILE%\play-service-account.json`, or point `credentials` to its actual path. Keep the key private. Use single quotes around Windows paths in TOML.
 3. Edit `config.toml` (copy `config.example.toml` if missing). Replace `com.example.app` with the exact package name from the Google Play listing. Customize `style` if desired.
 4. For **all available history**, choose one of the import methods below. The [Reviews API](https://developers.google.com/android-publisher/reply-to-reviews) alone lists only production reviews with comments created or updated in the past week.
-5. Install and start [Ollama for Windows](https://ollama.com/download/windows). Download the [default model](https://ollama.com/library/llama3.2:3b) once. Run these commands in PowerShell from the project folder.
+5. Load a chat model in [LM Studio](https://lmstudio.ai/) that supports [structured output](https://lmstudio.ai/docs/developer/openai-compat/structured-output). Start the local server on port `1235` in the Developer tab. In `config.toml`, set `llm_url = "http://localhost:1235/v1"` and set `model` to the chat model ID shown at [the local models endpoint](http://localhost:1235/v1/models). Restart the inbox after changing these settings.
+6. Run these commands in PowerShell from the project folder.
 
 ```powershell
-ollama pull llama3.2:3b
 # Only needed if .venv does not exist
 if (-not (Test-Path .venv)) { py -3 -m venv .venv }
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt

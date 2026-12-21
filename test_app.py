@@ -8,8 +8,8 @@ from unittest.mock import Mock, call, patch
 import app
 from play import GoogleAPIError, Play, Review, api_error, link_id, parse_report
 
-CFG = dict(package="org.test.app", style="Be brief", llm_url="http://localhost:11434/v1/chat/completions",
-           model="llama3.2:3b", batch_size=10)
+CFG = dict(package="org.test.app", style="Be brief", llm_url="http://localhost:1235/v1",
+           model="local-chat", batch_size=10)
 REVIEW = Review("abc", 5, "I like the new layout.", 1000)
 ANSWER = "Glad you like the new layout!"
 CSV = """Package Name,Star Rating,Review Submit Millis Since Epoch,Review Text,Review Link,Developer Reply Text
@@ -94,8 +94,22 @@ class ApiTests(unittest.TestCase):
                     "choices": [{"finish_reason": "stop", "message": {"content": raw}}]})
                 self.assertEqual(app.generate(CFG, row), expected)
             payload = requests.post.call_args.kwargs["json"]
+            self.assertEqual(requests.post.call_args.args[0], "http://localhost:1235/v1/chat/completions")
+            self.assertEqual(payload["model"], CFG["model"])
+            self.assertEqual(payload["response_format"]["type"], "json_schema")
+            self.assertEqual(payload["response_format"]["json_schema"]["schema"]["required"], ["reply"])
             self.assertEqual(json.loads(payload["messages"][1]["content"]), {"review": "Nice!", "stars": 4})
             self.assertEqual(requests.post.call_args.kwargs["headers"], {})
+
+    def test_full_chat_endpoint(self):
+        requests = Mock()
+        url = "https://example.org/v1/chat/completions"
+        requests.post.return_value = response({"choices": [{"finish_reason": "length"}]})
+        with patch.dict(sys.modules, requests=requests), patch.dict("os.environ", LLM_API_KEY="test"):
+            app.generate(dict(CFG, llm_url=url), {"text": "Nice!", "stars": 4})
+        self.assertEqual(requests.post.call_args.args[0], url)
+        self.assertEqual(requests.post.call_args.kwargs["headers"], {"Authorization": "Bearer test"})
+        self.assertEqual(requests.post.call_args.kwargs["json"]["response_format"], {"type": "json_object"})
 
 
 @patch("builtins.print")
