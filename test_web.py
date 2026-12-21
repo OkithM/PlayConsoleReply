@@ -92,6 +92,64 @@ class InboxTests(unittest.TestCase):
     def save(self, text):
         return self.inbox.action("/api/save", dict(self.row, draft=text))
 
+    def answered(self):
+        live = Review("id", 4, "Good app!", 123, "Original reply", author="Alex")
+        self.play.get.return_value = live
+        app.save(self.db, live)
+        return self.inbox.listing()["reviews"][0]
+
+    def test_update_published_reply(self):
+        edit = dict(self.answered(), draft="Thanks for the feedback, Alex!")
+        for action in ("save", "generate", "send"):
+            with self.assertRaises(web.Conflict):
+                self.inbox.action("/api/" + action, edit)
+        result = self.inbox.action("/api/update", edit)
+        self.play.get.assert_called_once_with("id")
+        self.play.reply.assert_called_once_with("id", edit["draft"])
+        self.assertEqual(result["reply"], edit["draft"])
+        self.assertEqual(result["state"], "answered")
+        self.assertEqual(self.inbox.listing()["reviews"], [result])
+        with self.assertRaises(web.Conflict):
+            self.inbox.action("/api/update", edit)
+        self.play.reply.assert_called_once()
+
+    def test_update_requires_answer_and_changed_valid_text(self):
+        with self.assertRaises(web.Conflict):
+            self.inbox.action("/api/update", dict(self.row, draft="Not an edit"))
+        row = self.answered()
+        for draft in ("   ", "Original reply ", "x"*351, None):
+            with self.assertRaises(ValueError):
+                self.inbox.action("/api/update", dict(row, draft=draft))
+        for state in ("unavailable", "archive"):
+            self.db.execute("UPDATE reviews SET state=?", (state,))
+            row = self.inbox.listing()["reviews"][0]
+            with self.assertRaises(web.Conflict):
+                self.inbox.action("/api/update", dict(row, draft="New reply"))
+        self.play.get.assert_not_called()
+        self.play.reply.assert_not_called()
+
+    def test_update_conflict_refreshes_live_reply(self):
+        for live in (Review("id", 4, "Good app!", 123, "Changed elsewhere"),
+                     Review("id", 1, "Edited review", 456, "Original reply"),
+                     Review("id", 4, "Good app!", 123)):
+            with self.subTest(live=live):
+                self.db.execute("DELETE FROM reviews")
+                edit = dict(self.answered(), draft="New reply")
+                self.play.get.return_value = live
+                with self.assertRaises(web.Conflict):
+                    self.inbox.action("/api/update", edit)
+                result = self.inbox.listing()["reviews"][0]
+                self.assertEqual(result["reply"], live.reply)
+                self.assertEqual(result["state"], "answered" if live.reply else "manual")
+        self.play.reply.assert_not_called()
+
+    def test_rejected_edit_keeps_original_answer(self):
+        row = self.answered()
+        self.play.reply.side_effect = app.ReviewRejected("Rejected")
+        with self.assertRaisesRegex(web.Conflict, "Rejected"):
+            self.inbox.action("/api/update", dict(row, draft="Updated answer"))
+        self.assertEqual(self.inbox.listing()["reviews"], [row])
+
     def test_edit_generate_and_publish(self):
         with patch("app.generate", return_value="Thanks!"):
             self.row = self.inbox.action("/api/generate", self.row)
@@ -171,6 +229,8 @@ class InboxTests(unittest.TestCase):
             row = demo.action("/api/sync",{})["reviews"][0]
             sent = demo.action("/api/send",row)
             self.assertEqual(sent["reply"],row["draft"])
+            updated = demo.action("/api/update", dict(sent, draft="Updated sample"))
+            self.assertEqual(updated["reply"], "Updated sample")
             client.assert_not_called()
 
     def test_http_origin_and_static_files(self):

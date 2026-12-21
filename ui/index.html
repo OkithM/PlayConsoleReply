@@ -79,6 +79,7 @@
           <section class="reply">
             <div class="replyHead"><h2 id="responseLabel">Your reply</h2>
               <button id="generate" class="quiet"><i data-icon="spark"></i><span></span></button>
+              <button id="edit" class="quiet" hidden><i data-icon="pencil"></i>Edit reply</button>
             </div>
             <div id="composer">
               <textarea aria-labelledby="responseLabel" dir="auto" id="draft" placeholder="Write a reply or generate a draft…"></textarea>
@@ -96,6 +97,21 @@
       </article>
     </section>
   </main>
+  <dialog id="editDialog" aria-labelledby="editTitle">
+    <h2 id="editTitle">Edit reply</h2>
+    <p id="editTarget"></p>
+    <div id="editComposer">
+      <textarea id="editText" dir="auto" aria-label="Updated reply" aria-describedby="editLength"></textarea>
+      <div class="editorFoot"><span id="editLength"></span></div>
+    </div>
+    <blockquote id="editPreview" dir="auto" hidden></blockquote>
+    <p id="editError" role="alert" hidden></p>
+    <div class="dialogActions">
+      <button id="editCancel" class="outline">Cancel</button>
+      <button id="previewEdit" class="primary">Preview changes</button>
+      <button id="updateReply" class="primary" hidden>Update reply</button>
+    </div>
+  </dialog>
   <dialog id="confirm">
     <h2 id="question">Publish this reply?</h2>
     <p id="target"></p><blockquote id="preview" dir="auto"></blockquote>

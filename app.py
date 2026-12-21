@@ -174,14 +174,18 @@ def sync(db, play, cfg, folder):
     return f"{summary} {reports_error}" if reports_error else ""
 
 
-def publish(db, play, row, draft, *, manual=False):
+def publish(db, play, row, draft, *, manual=False, edit=False):
     rid = row["id"]
     # Serialize the final status check and send across local processes.
     with db:
         db.execute("BEGIN IMMEDIATE")
         current = db.execute("SELECT * FROM reviews WHERE id=?", (rid,)).fetchone()
         allowed_states = ("manual", "held") if manual else ("pending",)
-        if (current["state"] not in allowed_states
+        if edit:
+            if (not manual or not current or current["state"] != "answered" or not current["reply"]
+                    or any(current[k] != row[k] for k in ("reply", "text", "stars", "updated"))):
+                return "This review or reply changed. Reload the inbox."
+        elif (not current or current["state"] not in allowed_states
                 or current["draft"] != draft or current["updated"] != row["updated"]):
             return "This draft changed. Reload the inbox."
         try:
@@ -192,16 +196,25 @@ def publish(db, play, row, draft, *, manual=False):
                 return "This review is no longer available."
             if live.id != rid:
                 raise ValueError("Google returned an unexpected review ID.")
-            if live.reply or live.stars != row["stars"] or live.text.split() != row["text"].split():
+            expected_reply = row["reply"] if edit else ""
+            if (live.reply != expected_reply or live.stars != row["stars"]
+                    or live.text.split() != row["text"].split()):
                 save(db, live, live=True)
+                if edit:
+                    if not live.reply:
+                        # A removed reply must never re-enter the automatic queue.
+                        db.execute("UPDATE reviews SET state='manual',reply='',draft='',settings='' WHERE id=?", (rid,))
+                    return "The review or reply changed on Google Play. Copy your edits and reload the inbox."
                 print("Already answered or changed. Skipped.")
                 return "The review changed or already has a reply. Reload the inbox."
             posted = play.reply(rid, draft)
         except ReviewRejected as error:
+            if edit:
+                return str(error)
             db.execute("UPDATE reviews SET state='held' WHERE id=?", (rid,))
             print(error, "Held for manual review.")
             return str(error)
-        db.execute("UPDATE reviews SET reply=?,state='answered' WHERE id=?", (posted, rid))
+        db.execute("UPDATE reviews SET reply=?,state='answered',draft='',settings='' WHERE id=?", (posted, rid))
     if not manual:
         print("Published:", posted)
 

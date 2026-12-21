@@ -1,6 +1,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const icons = {
+  pencil:"M14 5l5 5M4 16 16.5 3.5a2.1 2.1 0 0 1 3 0l1 1a2.1 2.1 0 0 1 0 3L8 20l-5 1z",
   down:"M6 9l6 6 6-6",
   moon:"M20.8 13A9 9 0 0 1 11 3.2 9 9 0 1 0 20.8 13Z",
   sun:"M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5",
@@ -129,7 +130,9 @@ $("draft").oninput=()=>{
   timer=setTimeout(()=>flush().catch(e=>notify(e.message,true)),450);
 };
 window.addEventListener("beforeunload",event=>{
-  if(dirty() || saving){event.preventDefault();event.returnValue=true;}
+  if(dirty() || saving || ($("editDialog").open && $("editText").value!==current.reply)){
+    event.preventDefault();event.returnValue=true;
+  }
 });
 async function perform(fn) {
   if(busy) return;
@@ -172,6 +175,7 @@ function choose(r, open=true) {
   $("draft").value=r.draft;
   $("responseLabel").textContent=editable(r)?"Your reply":r.reply?"Published reply":"Reply unavailable";
   for(const id of ["composer","generate","actions"]) $(id).hidden=!editable(r);
+  $("edit").hidden=r.state!=="answered" || !r.reply;
   $("sent").hidden=editable(r);
   $("sent").textContent=r.reply || "Google Play does not provide a usable review ID for this item.";
   updateControls();
@@ -277,6 +281,63 @@ $("generate").onclick=()=>perform(async()=>{
   const result=await api("generate",token(current));
   Object.assign(current,result);
   $("draft").value=result.draft;
+});
+function checkEdit() {
+  const text=$("editText").value, count=Array.from(text).length;
+  $("editLength").textContent=count+" / 350";
+  $("editLength").classList.toggle("invalid",count>350);
+  $("previewEdit").disabled=count>350 || !text.trim() || text.trim()===current.reply.trim();
+}
+function showEditStep(preview) {
+  $("editTitle").textContent=preview?"Replace published reply?":"Edit reply";
+  $("editTarget").textContent=state.demo ? "This demo won’t post to Google Play." :
+    (preview?"This will replace your public reply to ":"Your public reply to ")+author(current)+" for "+state.package+".";
+  $("editComposer").hidden=$("previewEdit").hidden=preview;
+  $("editPreview").hidden=$("updateReply").hidden=!preview;
+  $("editCancel").textContent=preview?"Keep editing":"Cancel";
+  $("updateReply").textContent=state.demo?"Simulate update":"Update reply";
+  $("editError").hidden=true;
+  if(preview) {
+    $("editPreview").textContent=$("editText").value;
+    $("editCancel").focus();
+  } else {
+    checkEdit();
+    $("editText").focus();
+  }
+}
+$("edit").onclick=()=>perform(()=>{
+  $("editText").value=current.reply;
+  $("editDialog").showModal();
+  showEditStep(false);
+});
+$("editText").oninput=checkEdit;
+$("previewEdit").onclick=()=>showEditStep(true);
+$("editCancel").onclick=()=>{
+  if($("editComposer").hidden) showEditStep(false);
+  else $("editDialog").close();
+};
+$("editDialog").oncancel=event=>{
+  if(busy || $("editComposer").hidden) {
+    event.preventDefault();
+    if(!busy) showEditStep(false);
+  }
+};
+$("updateReply").onclick=()=>perform(async()=>{
+  $("updateReply").disabled=$("editCancel").disabled=true;
+  $("updateReply").textContent="Updating…";
+  try {
+    const result=await api("update",{...token(current),draft:$("editPreview").textContent});
+    Object.assign(current,result);
+    $("editDialog").close();
+    render(current.id);
+    notify(state.demo?"Demo reply updated. Nothing was published.":"Reply updated on Google Play.");
+  } catch(e) {
+    showEditStep(false);
+    $("editError").textContent=e.message;
+    $("editError").hidden=false;
+  } finally {
+    $("updateReply").disabled=$("editCancel").disabled=false;
+  }
 });
 $("send").onclick=()=>perform(()=>{
   $("question").textContent=state.demo?"Simulate sending this reply?":"Publish this reply?";

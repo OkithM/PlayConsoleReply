@@ -8,7 +8,8 @@ Run `.\.venv\Scripts\python.exe web.py` in PowerShell. The app opens [the review
 
 1. For real reviews, finish the setup below, restart the app and click **Sync reviews**.
 2. Select a review. Click **Generate reply** for a suggestion, or type your own response. Edits up to 350 characters save automatically. Use **Regenerate** to replace a draft.
-3. Click **Send reply** to preview the exact text. Choose **Keep editing** or **Publish reply**. Only the final confirmation publishes a public reply. Published replies are read-only in the inbox.
+3. Click **Send reply** to preview the exact text. Choose **Keep editing** or **Publish reply**. Only the final confirmation publishes a public reply.
+4. To change an existing reply, open the review under **Replied** or **All**, select **Edit reply**, then **Preview changes**. Choose **Update reply** to replace the public text. Edits stay in the dialog until confirmed. Cancel discards them. Archived reviews without a usable ID and unavailable reviews remain read-only.
 
 Use the app dropdown in the header to switch inboxes. Choose **+ Add app…**, enter the exact Google Play package name, then click **Sync reviews**. Each app has separate reviews and drafts. Apps share the configured service account, report settings and reply model. Grant the service account access to each app. The app list is saved in the default package’s SQLite database. Command-line tasks still use the package in `config.toml`.
 

@@ -87,10 +87,15 @@ class Inbox:
         return dict(package=self.cfg["package"], demo=self.demo, synced=self.synced,
                     model=self.cfg["model"], reviews=[self.serialize(r) for r in rows])
 
-    def find(self, data):
+    def find(self, data, *, edit=False):
         row = self.db.execute("SELECT * FROM reviews WHERE id=?", (data.get("id"),)).fetchone()
-        if not row or row["state"] not in EDITABLE or version(self.cfg["package"], row) != data.get("rev"):
+        if not row or version(self.cfg["package"], row) != data.get("rev"):
             raise Conflict("This review or draft changed. Copy any edits and reload the inbox.")
+        if edit:
+            if row["state"] != "answered" or not row["reply"]:
+                raise Conflict("This review has no editable published reply.")
+        elif row["state"] not in EDITABLE:
+            raise Conflict("This review is no longer awaiting a reply. Reload the inbox.")
         return row
 
     def client(self):
@@ -109,9 +114,10 @@ class Inbox:
                     warning = app.sync(self.db, play, self.cfg, app.ROOT / "reports")
             self.synced = int(time.time() * 1000)
             return dict(self.listing(), warning=warning)
-        if path not in ("/api/generate", "/api/save", "/api/send"):
+        if path not in ("/api/generate", "/api/save", "/api/send", "/api/update"):
             raise ValueError("Unknown action.")
-        row = self.find(data)
+        edit = path == "/api/update"
+        row = self.find(data, edit=edit)
         if path == "/api/generate":
             if self.demo:
                 original = self.samples[int(row["id"])][4]
@@ -129,16 +135,20 @@ class Inbox:
             draft = data.get("draft")
             if not isinstance(draft, str) or len(draft) > 350:
                 raise ValueError("Enter up to 350 characters.")
-        if path == "/api/send":
-            if not draft.strip() or draft != row["draft"]:
+        if edit or path == "/api/send":
+            if edit:
+                if not draft.strip() or draft.strip() == row["reply"].strip():
+                    raise ValueError("Enter a new reply before updating.")
+            elif not draft.strip() or draft != row["draft"]:
                 raise Conflict("Save and review the current draft before sending.")
             if self.demo:
                 with self.db:
-                    self.db.execute("UPDATE reviews SET state='answered',reply=? WHERE id=?", (draft, row["id"]))
+                    self.db.execute("UPDATE reviews SET state='answered',reply=?,draft='',settings='' WHERE id=?",
+                                    (draft, row["id"]))
             else:
                 play = self.client()
                 with closing(play.session):
-                    error = app.publish(self.db, play, row, draft, manual=True)
+                    error = app.publish(self.db, play, row, draft, manual=True, edit=edit)
                 if error:
                     raise Conflict(error)
         else:
@@ -246,6 +256,7 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as error:
             print(type(error).__name__, error)
             message = {"/api/generate": "Check that the configured LLM is running.",
+                       "/api/update": "Could not confirm the update. Sync reviews before trying again.",
                        "/api/send": "Could not confirm sending. Sync reviews before trying again."}
             return self.respond(502, {"error": message.get(self.path, "Request failed. Check the terminal.")})
         self.respond(200, result)

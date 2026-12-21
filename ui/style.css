@@ -55,7 +55,7 @@ nav button[aria-pressed=true]:after{content:"";position:absolute;bottom:-1px;hei
 #count{background:var(--wash);color:var(--purple);border-radius:7px;min-width:22px;padding:1px 6px;font-size:12px}
 .filters{padding:16px 19px;gap:10px;border-bottom:1px solid var(--line);position:relative;anchor-name:--filters}
 .search{background:var(--field);display:flex;align-items:center;border:1px solid var(--border);border-radius:8px;gap:9px;padding:0 11px;color:var(--hint);flex:1;min-width:0;height:38px}
-.search:focus-within,#composer:focus-within{border-color:#9c87f6;box-shadow:0 0 0 3px #6843f212}
+.search:focus-within,#composer:focus-within,#editComposer:focus-within{border-color:#9c87f6;box-shadow:0 0 0 3px #6843f212}
 .search input{width:100%;min-width:0;padding:0;outline:none;color:var(--ink);background:none;border:none;font-size:13.5px}
 .search input::placeholder,textarea::placeholder{color:var(--hint)}
 #filter{width:39px;padding:0;color:var(--muted);height:38px}
@@ -105,14 +105,18 @@ article{min-height:0;padding:25px clamp(24px,3vw,46px) 32px;overflow-wrap:anywhe
 .reply{border-top:1px solid var(--line);margin-top:28px;padding-top:19px}
 .replyHead{justify-content:space-between;margin-bottom:12px}
 .reply h2{font-size:17px}
-#generate{color:var(--purple);font-size:13.5px;margin-right:-9px}
-#generate:hover{background:var(--wash)}
-#composer{background:var(--field);border:1px solid var(--editor);border-radius:12px;overflow:hidden;box-shadow:0 1px 3px #1e235308}
+#generate,#edit{color:var(--purple);font-size:13.5px;margin-right:-9px}
+#generate:hover,#edit:hover{background:var(--wash)}
+#composer,#editComposer{background:var(--field);border:1px solid var(--editor);border-radius:12px;overflow:hidden;box-shadow:0 1px 3px #1e235308}
+#editDialog{width:min(540px,93vw);overflow-wrap:anywhere}
+#editComposer{margin-top:18px}
+#editComposer .editorFoot{justify-content:flex-end}
+#editDialog .dialogActions{flex-wrap:wrap}
 textarea{display:block;font-size:15px;line-height:1.65;width:100%;min-height:124px;height:clamp(124px,16vh,190px);resize:vertical;border:0;outline:none;padding:16px 18px 8px;background:transparent}
 .editorFoot{justify-content:space-between;gap:8px;font-size:12.5px;color:var(--muted);padding:10px 16px 13px}
 #source{gap:6px;color:var(--purple);font-weight:550}
-#length{font-variant-numeric:tabular-nums}
-#length.invalid,#saved.error,#addError{color:var(--error)}
+#length,#editLength{font-variant-numeric:tabular-nums}
+#length.invalid,#editLength.invalid,#saved.error,#addError,#editError{color:var(--error)}
 .actions{justify-content:space-between;gap:12px;margin-top:18px}
 #saved{color:var(--muted);font-size:13px;gap:6px}
 #saved i{color:#309d77}
@@ -153,6 +157,7 @@ dt{color:var(--muted)}dd{margin:0;font-weight:550;overflow-wrap:anywhere}
   #list{overflow:visible}.toolbar{gap:5px}#status{font-size:11px;padding:3px 8px}#position{font-size:12px}
   .byline{flex-wrap:wrap;gap:5px 10px;font-size:12px}#meta{gap:8px 12px}
   .dialogActions button{padding:0 12px}.author{margin:20px 0 14px}
+  #editDialog{padding:19px}
   textarea{font-size:16px;min-height:178px;padding:13px}.search input{font-size:16px}
 }
 @media(max-width:370px){
