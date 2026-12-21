@@ -1,6 +1,9 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const icons = {
+  down:"M6 9l6 6 6-6",
+  moon:"M20.8 13A9 9 0 0 1 11 3.2 9 9 0 1 0 20.8 13Z",
+  sun:"M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5",
   search: "M20 20l-4.7-4.7 M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0",
   sliders:"M3 7h4m4 0h10M3 17h10m4 0h4M7 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0",
   sync:"M21 4v6h-6M3 20v-6h6M20 9a8.5 8.5 0 0 0-15-2M4 15a8.5 8.5 0 0 0 15 2",
@@ -34,6 +37,12 @@ function icon(key) {
   return node;
 }
 document.querySelectorAll("[data-icon]").forEach(el => el.replaceWith(icon(el.dataset.icon)));
+applyTheme();
+$("theme").onclick=()=>{
+  theme = document.documentElement.dataset.theme==="dark" ? "light" : "dark";
+  remember("theme",theme);
+  applyTheme();
+};
 function el(tag, cls, text="") {
   const e = document.createElement(tag);
   e.className = cls;
@@ -71,7 +80,8 @@ function notify(text, error=false) {
   if(!error) noticeTimer=setTimeout(()=>$("notice").hidden=true,4500);
 }
 async function api(action, body={}) {
-  const response = await fetch("/api/"+action, {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const response = await fetch("/api/"+action, {method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({package:state?.package,...body})});
   const result=await response.json();
   if(!response.ok) throw new Error(result.error || "Request failed.");
   return result;
@@ -85,7 +95,8 @@ function updateControls() {
   $("send").disabled=busy || !$("draft").value.trim() || count>350;
   $("generate").disabled=busy;
   $("draft").readOnly=busy;
-  $("sync").disabled=busy;
+  $("sync").disabled=$("package").disabled=busy || !state;
+  $("add").disabled=busy;
   $("generate").querySelector("span").textContent=$("draft").value ? "Regenerate" : "Generate reply";
   $("source").replaceChildren();
   if(current && current.settings && !dirty()) $("source").append(icon("spark"),state.demo?"Sample draft":"AI draft");
@@ -190,11 +201,24 @@ function render(stay) {
   choose(filtered.find(r=>r.id===stay) || filtered[0],false);
   list.querySelector(".selected")?.scrollIntoView({block:"nearest"});
 }
-async function load(action) {
-  const data=await api(action);
+async function load(action, params) {
+  const data=await api(action,params);
+  const switching=state?.package!==data.package;
+  if(switching) {
+    tab="open";
+    $("search").value=$("rating").value="";
+    $("sort").value="new";
+    $("notice").hidden=true;
+    document.body.classList.remove("reading");
+    $("list").scrollTop=0;
+  }
   state=data;
   state.reviews.forEach((r,i)=>r.color=i%6);
-  $("package").textContent=data.package;
+  const select=$("package");
+  select.replaceChildren(...data.packages.map(name=>new Option(name,name)));
+  if(!data.demo) select.add(new Option("+ Add app…",""));
+  select.value=select.title=data.package;
+  remember("package",data.package);
   $("appName").textContent=data.package;
   $("model").textContent=data.model;
   if(data.demo) {
@@ -203,8 +227,32 @@ async function load(action) {
   }
   $("connection").textContent=data.demo?"Sample reviews and replies only. Changes disappear on restart. Nothing is sent to Google Play.":"Google Play reviews are stored locally on this computer.";
   $("lastSync").textContent=data.demo?"Sample reviews":data.synced?"Synced "+new Date(data.synced).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"}):"";
-  render(current?.id);
+  render(switching ? undefined : current?.id);
 }
+$("package").onchange=()=>{
+  const name=$("package").value;
+  $("package").value=state.package;
+  perform(()=>{
+    if(name) return load("reviews",{package:name});
+    $("addForm").reset();
+    $("addError").hidden=true;
+    $("addApp").showModal();
+    $("newPackage").focus();
+  });
+};
+$("cancelAdd").onclick=()=>$("addApp").close();
+$("addForm").onsubmit=event=>{
+  event.preventDefault();
+  perform(async()=>{
+    try {
+      await load("add",{package:$("newPackage").value.trim()});
+      $("addApp").close();
+    } catch(e) {
+      $("addError").textContent=e.message;
+      $("addError").hidden=false;
+    }
+  });
+};
 document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>perform(()=>{tab=b.dataset.tab;render();}));
 for(const id of ["search","rating","sort"]) $(id).oninput=()=>perform(()=>render());
 $("prev").onclick=()=>move(-1);
@@ -249,4 +297,4 @@ $("cancel").onclick=()=>$("confirm").close();
 $("dismiss").onclick=()=>$("notice").hidden=true;
 $("setup").onclick=()=>$("settings").showModal();
 $("close").onclick=()=>$("settings").close();
-perform(()=>load("reviews"));
+perform(()=>load("reviews",{preferred:preference("package")}));

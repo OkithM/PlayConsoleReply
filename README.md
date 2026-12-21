@@ -1,6 +1,6 @@
 # Play Console Reply
 
-A local Python 3.11+ review inbox for one Android package at a time. It stores reviews in SQLite and uses [Ollama](https://ollama.com/download/windows) by default.
+A local Python 3.11+ review inbox for Android apps. It stores reviews in SQLite and uses [Ollama](https://ollama.com/download/windows) by default.
 
 ## Review and edit before sending
 
@@ -9,6 +9,10 @@ Run `.\.venv\Scripts\python.exe web.py` in PowerShell. The app opens [the review
 1. For real reviews, finish the setup below, restart the app and click **Sync reviews**.
 2. Select a review. Click **Generate reply** for a suggestion, or type your own response. Edits up to 350 characters save automatically. Use **Regenerate** to replace a draft.
 3. Click **Send reply** to preview the exact text. Choose **Keep editing** or **Publish reply**. Only the final confirmation publishes a public reply. Published replies are read-only in the inbox.
+
+Use the app dropdown in the header to switch inboxes. Choose **+ Add app…**, enter the exact Google Play package name, then click **Sync reviews**. Each app has separate reviews and drafts. Apps share the configured service account, report settings and reply model. Grant the service account access to each app. The app list is saved in the default package’s SQLite database. Command-line tasks still use the package in `config.toml`.
+
+The inbox follows your system theme until you use the sun or moon button. Your browser remembers the theme and last selected app. Demo mode has two sample apps.
 
 **Stop any existing `--auto --watch` job before switching to the inbox.** Reviews loaded into the inbox enter manual review and are skipped by command-line auto-posting, even after restart. A separate automatic job could still publish new reviews before you sync them. The inbox checks Google Play again before publishing and skips changed or answered reviews.
 

@@ -25,14 +25,19 @@ single "reply" field containing a short plain-text response of at most 350 chara
 UNSAFE = re.compile(r"https?://|www\.|@|<[^>]*>|\d(?:[\s().+-]*\d){6}|[\x00-\x08\x0b-\x1f\x7f]", re.I)
 
 
+def valid_package(name):
+    return (isinstance(name, str) and name != "com.example.app" and len(name) <= 240
+            and re.fullmatch(r"[A-Za-z]\w*(?:\.[A-Za-z]\w*)+", name, re.ASCII) is not None
+            and not re.fullmatch(r"CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]", name.split(".")[0], re.I))
+
+
 def read_config(offline=False, require_key=True):
     path = ROOT / "config.toml"
     if not path.is_file():
         raise ValueError("Copy config.example.toml to config.toml and fill in your settings.")
     with path.open("rb") as file:
         cfg = tomllib.load(file)
-    if cfg["package"] == "com.example.app" or not re.fullmatch(
-            r"[A-Za-z]\w*(?:\.[A-Za-z]\w*)+", cfg["package"], re.ASCII):
+    if not valid_package(cfg["package"]):
         raise ValueError("Enter your actual Google Play package in config.toml.")
     if offline:
         return cfg

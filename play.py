@@ -62,8 +62,8 @@ def api_error(resp, method, url, package, account, project):
             reason = "ANONYMOUS_CALLER"
             hint = "Google received an anonymous request. Check the service account session."
         else:
-            hint = ("Check the copied Reviews URI and the Play account's read-only bulk reports "
-                    "permission. Recent changes can take time to reach Storage.")
+            hint = ("Check the copied Reviews URI and the Play account's 'View app information and "
+                    "download bulk reports (read-only)' permission. Recent changes can take time to reach Storage.")
     elif status == 403:
         hint = (f"Check {account} has app access and 'Reply to reviews' in Play Console. "
                 f"Verify the Google Play Android Developer API is enabled in {project}.")

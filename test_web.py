@@ -1,11 +1,78 @@
 import io
 import json
 import unittest
+from contextlib import ExitStack
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
 import app
 import web
 from play import GoogleAPIError, Review, parse_review
+
+
+class AppSelectionTests(unittest.TestCase):
+    def setUp(self):
+        folder = self.enterContext(TemporaryDirectory())
+        self.enterContext(patch.object(app, "ROOT", Path(folder)))
+        self.cfg = dict(package="org.test.first", model="local")
+        self.other = "org.test.second"
+        self.stack = self.enterContext(ExitStack())
+        self.apps = web.Inboxes(self.cfg, False, self.stack)
+
+    def test_add_and_reopen(self):
+        added = self.apps.action("/api/add", {"package": self.other})
+        self.assertEqual(added["packages"], ["org.test.first", self.other])
+        self.assertEqual(added["package"], self.other)
+        self.assertEqual(added["reviews"], [])
+        self.stack.close()
+        reopened = web.Inboxes(self.cfg, False, self.stack)
+        self.assertEqual(reopened.action("/api/reviews", {"preferred": self.other}), added)
+        self.assertEqual(reopened.action("/api/reviews", {"preferred": "Habitly"})["package"],
+                         self.cfg["package"])
+
+    def test_reject_invalid_or_unregistered_packages(self):
+        for name in ("../outside", "C:\\folder", "NUL.test", None, [], "ORG.test.first"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                self.apps.action("/api/add", {"package": name})
+        with self.assertRaises(ValueError):
+            self.apps.action("/api/reviews", {"package": self.other})
+        with self.assertRaises(ValueError):
+            self.apps.action("/api/sync", {})
+        self.assertEqual(list(app.ROOT.iterdir()), [app.ROOT / "org.test.first.sqlite3"])
+
+    def test_same_review_id_in_two_apps(self):
+        self.apps.action("/api/add", {"package": self.other})
+        first = self.cfg["package"]
+        for name in (first, self.other):
+            inbox = self.apps.open(name)
+            with inbox.db:
+                app.save(inbox.db, Review("id", 4, "Nice app", 123))
+        def review(name):
+            return self.apps.action("/api/reviews", {"package": name})["reviews"][0]
+        edit = dict(review(first), package=self.other, draft="First app only")
+        with self.assertRaises(web.Conflict):
+            self.apps.action("/api/save", edit)
+        edit["package"] = first
+        self.apps.action("/api/save", edit)
+        self.assertEqual(review(first)["draft"], edit["draft"])
+        self.assertEqual(review(self.other)["draft"], "")
+
+    def test_sync_uses_selected_package(self):
+        self.apps.action("/api/add", {"package": self.other})
+        with patch.object(web.Inbox, "client"), patch("app.sync", return_value="") as sync:
+            result = self.apps.action("/api/sync", {"package": self.other})
+        self.assertEqual(sync.call_args.args[2]["package"], self.other)
+        self.assertIsNotNone(result["synced"])
+        self.assertIsNone(self.apps.action("/api/reviews", {})["synced"])
+
+    def test_demo_switch_stays_local(self):
+        demo = web.Inboxes(dict(package="Habitly", model="Sample"), True, self.stack)
+        first = demo.action("/api/reviews", {})
+        second = demo.action("/api/sync", {"package": first["packages"][1]})
+        self.assertNotEqual(first["reviews"][0]["text"], second["reviews"][0]["text"])
+        with self.assertRaises(ValueError):
+            demo.action("/api/add", {"package": self.other})
 
 
 class InboxTests(unittest.TestCase):

@@ -7,7 +7,7 @@ import threading
 import time
 import tomllib
 import webbrowser
-from contextlib import closing
+from contextlib import ExitStack, closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -17,6 +17,7 @@ from play import Play, Review
 
 STATIC = app.ROOT / "ui"
 FILES = {"/": ("index.html", "text/html"), "/style.css": ("style.css", "text/css"),
+         "/theme.js": ("theme.js", "text/javascript"),
          "/inbox.js": ("inbox.js", "text/javascript")}
 EDITABLE = ("manual", "held")
 SAMPLES = [
@@ -37,14 +38,22 @@ SAMPLES = [
     ("Isla Scott", 5, "Pixel 8", "I enjoy starting each day with this app.", "Thanks for making us part of your morning, Isla!"),
     ("Evan Kim", 4, "OnePlus 11", "Very simple to set up and use.", "We’re happy setup went smoothly. Thank you!"),
 ]
+NOTES_SAMPLES = [
+    ("Sam Rivera", 4, "Pixel 9", "I use this for lecture notes. Could you add folders for each class?",
+     "Thanks, Sam! Folders for each class sound useful. We appreciate the suggestion."),
+    ("Rae Kim", 5, "Galaxy S24", "Pinning a note to the top of my list is so handy.",
+     "Glad pinned notes are helping you stay organized, Rae!"),
+    ("Ben Ford", 3, "Pixel 8", "Finding older notes takes a while. A date filter would help.",
+     "Thanks for sharing how you look up older notes, Ben. We appreciate the feedback on date filters."),
+]
 
 
 class Conflict(Exception):
     pass
 
 
-def version(row):
-    data = [row[k] for k in ("id", "stars", "text", "updated", "state", "reply", "draft")]
+def version(package, row):
+    data = [package] + [row[k] for k in ("id", "stars", "text", "updated", "state", "reply", "draft")]
     return hashlib.sha256(json.dumps(data).encode()).hexdigest()
 
 
@@ -53,14 +62,14 @@ def manual_queue(db):
 
 
 class Inbox:
-    def __init__(self, cfg, db, demo=False):
+    def __init__(self, cfg, db, demo=False, samples=SAMPLES):
         self.cfg, self.db, self.demo = cfg, db, demo
-        self.lock = threading.Lock()
+        self.samples = samples
         self.synced = None
         with db:
             if demo:
                 self.synced = int(time.time() * 1000)
-                for i, (name, stars, device, text, reply) in enumerate(SAMPLES):
+                for i, (name, stars, device, text, reply) in enumerate(samples):
                     minutes = [8, 32, 64, 120, 195, 250, 362, 450, 480, 600, 780, 900][i]
                     app.save(db, Review(str(i), stars, text, self.synced - minutes * 60000,
                                         reply if i >= 8 else "", name, device, "2.4.1", "en"))
@@ -68,16 +77,19 @@ class Inbox:
                         db.execute("UPDATE reviews SET draft=?,settings='sample' WHERE id=?", (reply, str(i)))
             manual_queue(db)
 
+    def serialize(self, row):
+        return dict(dict(row), rev=version(self.cfg["package"], row))
+
     def listing(self):
         with self.db:
             manual_queue(self.db)
         rows = self.db.execute("SELECT * FROM reviews ORDER BY updated DESC, id")
         return dict(package=self.cfg["package"], demo=self.demo, synced=self.synced,
-                    model=self.cfg["model"], reviews=[dict(dict(r), rev=version(r)) for r in rows])
+                    model=self.cfg["model"], reviews=[self.serialize(r) for r in rows])
 
     def find(self, data):
         row = self.db.execute("SELECT * FROM reviews WHERE id=?", (data.get("id"),)).fetchone()
-        if not row or row["state"] not in EDITABLE or version(row) != data.get("rev"):
+        if not row or row["state"] not in EDITABLE or version(self.cfg["package"], row) != data.get("rev"):
             raise Conflict("This review or draft changed. Copy any edits and reload the inbox.")
         return row
 
@@ -102,7 +114,7 @@ class Inbox:
         row = self.find(data)
         if path == "/api/generate":
             if self.demo:
-                original = SAMPLES[int(row["id"])][4]
+                original = self.samples[int(row["id"])][4]
                 alternative = original.replace("!", ".").replace("Thanks", "Thank you")
                 if alternative == original:
                     alternative = "Thanks for the feedback. " + original
@@ -137,7 +149,57 @@ class Inbox:
                 self.db.execute("UPDATE reviews SET state='manual',draft=?,settings=? WHERE id=?",
                                 (draft, source, row["id"]))
         saved = self.db.execute("SELECT * FROM reviews WHERE id=?", (row["id"],)).fetchone()
-        return dict(dict(saved), rev=version(saved))
+        return self.serialize(saved)
+
+
+class Inboxes:
+    """Route each request independently so browser tabs can use different apps."""
+    def __init__(self, cfg, demo, stack):
+        self.cfg, self.demo, self.stack = cfg, demo, stack
+        self.lock = threading.Lock()
+        self.default = cfg["package"]
+        self.opened = {}
+        self.packages = [self.default]
+        self.registry = self.open(self.default).db
+        if demo:
+            self.packages.append("Jotpad")
+        else:
+            with self.registry:
+                self.registry.execute("CREATE TABLE IF NOT EXISTS apps(package TEXT PRIMARY KEY COLLATE NOCASE)")
+                for (name,) in self.registry.execute("SELECT package FROM apps ORDER BY package"):
+                    if app.valid_package(name) and name.lower() != self.default.lower():
+                        self.packages.append(name)
+
+    def open(self, name):
+        if name not in self.opened:
+            path = ":memory:" if self.demo else app.ROOT / (name + ".sqlite3")
+            db = self.stack.enter_context(closing(app.database(path, check_same_thread=False)))
+            samples = NOTES_SAMPLES if name == "Jotpad" else SAMPLES
+            self.opened[name] = Inbox(dict(self.cfg, package=name), db, self.demo, samples)
+        return self.opened[name]
+
+    def action(self, path, data):
+        with self.lock:
+            name = data.get("package")
+            if path == "/api/add":
+                if self.demo or not app.valid_package(name):
+                    raise ValueError("Enter a valid Google Play package name, such as org.example.notes.")
+                if any(p.lower() == name.lower() for p in self.packages):
+                    raise ValueError("This app is already in the list.")
+                self.open(name)
+                with self.registry:
+                    self.registry.execute("INSERT INTO apps VALUES (?)", (name,))
+                self.packages.append(name)
+                path = "/api/reviews"
+            if path == "/api/reviews" and "package" not in data:
+                preferred = data.get("preferred")
+                name = preferred if preferred in self.packages else self.default
+            if name not in self.packages:
+                raise ValueError("Select an app from the inbox.")
+            result = self.open(name).action(path, data)
+            if path in ("/api/reviews", "/api/sync"):
+                result["packages"] = self.packages.copy()
+            return result
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -174,8 +236,7 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(length))
             if not isinstance(data, dict):
                 raise ValueError("Invalid request.")
-            with self.server.inbox.lock:
-                result = self.server.inbox.action(self.path, data)
+            result = self.server.inbox.action(self.path, data)
         except Conflict as error:
             return self.respond(409, {"error": str(error)})
         except (ValueError, RuntimeError) as error:
@@ -200,16 +261,13 @@ def main():
     demo = (args.demo or not config.exists() or
             tomllib.loads(config.read_text(encoding="utf-8")).get("package") == "com.example.app")
     cfg = {"package": "Habitly", "model": "Sample replies"} if demo else app.read_config(require_key=False)
-    path = ":memory:" if demo else app.ROOT / (cfg["package"] + ".sqlite3")
-    with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
-        db = app.database(path, check_same_thread=False)
-        with closing(db):
-            server.inbox = Inbox(cfg, db, demo)
-            url = f"http://127.0.0.1:{server.server_port}/"
-            print("Demo inbox" if demo else "Review inbox", url, flush=True)
-            if not args.no_browser:
-                webbrowser.open(url)
-            server.serve_forever()
+    with ExitStack() as stack, ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
+        server.inbox = Inboxes(cfg, demo, stack)
+        url = f"http://127.0.0.1:{server.server_port}/"
+        print("Demo inbox" if demo else "Review inbox", url, flush=True)
+        if not args.no_browser:
+            webbrowser.open(url)
+        server.serve_forever()
 
 
 if __name__ == "__main__":
